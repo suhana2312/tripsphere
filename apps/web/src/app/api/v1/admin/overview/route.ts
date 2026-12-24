@@ -1,20 +1,28 @@
 import { NextResponse } from 'next/server';
-import { DEMO_PROPERTIES } from '@/lib/demoStore';
+import { requireAuth } from '@/lib/authServer';
+import { DEMO_PROPERTIES, getState } from '@/lib/serverStore';
 
-export async function GET() {
+export async function GET(req: Request) {
+  const { errorResponse } = await requireAuth(req, ['ADMIN']);
+  if (errorResponse) return errorResponse;
+
+  const state = getState();
+  const allReservations = Object.values(state.reservations);
+  const statuses = ['CONFIRMED', 'PENDING_PAYMENT', 'PAYMENT_FAILED', 'EXPIRED', 'CANCELLED'] as const;
+
   return NextResponse.json({
     success: true,
     data: {
-      users: 4,
+      users: state.users.map(({ passwordHash: _pw, ...u }) => u),
       properties: DEMO_PROPERTIES.length,
-      reservationsByStatus: [
-        { status: 'CONFIRMED', _count: { id: 12 } },
-        { status: 'PENDING_PAYMENT', _count: { id: 3 } },
-        { status: 'CANCELLED', _count: { id: 2 } },
-        { status: 'EXPIRED', _count: { id: 4 } },
-      ],
+      totalReservations: allReservations.length,
+      activeHolds: Object.values(state.holds).filter((h) => h.status === 'ACTIVE').length,
+      reservationsByStatus: statuses.map((s) => ({
+        status: s,
+        _count: { id: allReservations.filter((r) => r.status === s).length },
+      })),
       failedJobs: [],
-      auditLogs: [{ id: 'al-1', action: 'SYSTEM_SEEDED', entityType: 'Platform', createdAt: new Date().toISOString() }],
+      auditLogs: state.auditLogs.slice(0, 30),
     },
   });
 }

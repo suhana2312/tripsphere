@@ -1,11 +1,26 @@
 import { NextResponse } from 'next/server';
+import { requireAuth } from '@/lib/authServer';
+import { getState, saveState } from '@/lib/serverStore';
 
-export async function GET() {
-  return NextResponse.json({
-    success: true,
-    data: [
-      { id: 'n-1', subject: 'Booking Confirmed: TRP-DEMO-2026-0001', body: 'Your reservation in Kyoto is confirmed.', status: 'SENT' },
-      { id: 'n-2', subject: 'FastAPI Travel Engine Connected', body: 'Live pricing quotations powered by tripsphere-engine.vercel.app.', status: 'READ' },
-    ],
-  });
+export async function GET(req: Request) {
+  const { user, errorResponse } = await requireAuth(req);
+  if (errorResponse) return errorResponse;
+
+  const state = getState();
+  const mine = state.notifications.filter((n) => n.userId === user!.id);
+  return NextResponse.json({ success: true, data: mine });
+}
+
+export async function PATCH(req: Request) {
+  const { user, errorResponse } = await requireAuth(req);
+  if (errorResponse) return errorResponse;
+
+  const body = await req.json().catch(() => ({}));
+  const state = getState();
+  const notif = state.notifications.find((n) => n.id === body.id && n.userId === user!.id);
+  if (notif) {
+    notif.status = 'READ';
+    saveState();
+  }
+  return NextResponse.json({ success: true, data: { updated: Boolean(notif) } });
 }

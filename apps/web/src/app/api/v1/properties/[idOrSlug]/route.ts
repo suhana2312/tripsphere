@@ -1,11 +1,29 @@
 import { NextResponse } from 'next/server';
-import { DEMO_PROPERTIES } from '@/lib/demoStore';
+import { DEMO_PROPERTIES, getAvailablePhysicalRoomIds, getState, validateBookingDates } from '@/lib/serverStore';
 
-export async function GET(_req: Request, context: { params: Promise<{ idOrSlug: string }> }) {
+export async function GET(req: Request, context: { params: Promise<{ idOrSlug: string }> }) {
   const { idOrSlug } = await context.params;
+  const { searchParams } = new URL(req.url);
+  const checkIn = searchParams.get('checkIn') || '';
+  const checkOut = searchParams.get('checkOut') || '';
+
+  if (checkIn || checkOut) {
+    const err = validateBookingDates(checkIn, checkOut);
+    if (err) return NextResponse.json({ success: false, error: { code: 'INVALID_DATES', message: err } }, { status: 400 });
+  }
+
   const prop = DEMO_PROPERTIES.find((p) => p.id === idOrSlug || p.slug === idOrSlug);
   if (!prop) {
     return NextResponse.json({ success: false, error: { code: 'NOT_FOUND', message: 'Property not found' } }, { status: 404 });
   }
-  return NextResponse.json({ success: true, data: prop });
+
+  const state = getState();
+  const roomTypes = prop.roomTypes.map((rt) => {
+    const availableIds = checkIn && checkOut
+      ? getAvailablePhysicalRoomIds(state, rt.id, checkIn, checkOut)
+      : rt.physicalRooms.map((r) => r.id);
+    return { ...rt, availableCount: availableIds.length };
+  });
+
+  return NextResponse.json({ success: true, data: { ...prop, roomTypes } });
 }

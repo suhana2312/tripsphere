@@ -1,27 +1,34 @@
 import { NextResponse } from 'next/server';
-
-const DEMO_EMAILS = new Set([
-  'traveler@tripsphere.local',
-  'manager@tripsphere.local',
-  'support@tripsphere.local',
-  'admin@tripsphere.local',
-]);
+import { signSessionToken } from '@/lib/authServer';
+import { getState, verifyPassword } from '@/lib/serverStore';
 
 export async function POST(req: Request) {
-  const body = await req.json();
-  const email = String(body?.email || '').toLowerCase();
+  const body = await req.json().catch(() => ({}));
+  const email = String(body?.email || '').trim().toLowerCase();
   const password = String(body?.password || '');
 
-  if (!DEMO_EMAILS.has(email) || password !== 'TripSphere!2026') {
+  const state = getState();
+  const user = state.users.find((u) => u.email === email);
+  if (!user || !user.isActive || !verifyPassword(password, user.passwordHash)) {
     return NextResponse.json(
       { success: false, error: { code: 'INVALID_CREDENTIALS', message: 'Invalid email or password' } },
       { status: 401 }
     );
   }
 
-  const token = Buffer.from(JSON.stringify({ email, iat: Date.now() })).toString('base64url');
-  return NextResponse.json({
+  const sessionUser = { id: user.id, email: user.email, fullName: user.fullName, roles: user.roles };
+  const accessToken = signSessionToken(sessionUser);
+
+  const res = NextResponse.json({
     success: true,
-    data: { accessToken: `demo.${token}`, user: { email } },
+    data: { accessToken, user: sessionUser },
   });
+  res.cookies.set('ts_access_token', accessToken, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    maxAge: 3600,
+    path: '/',
+  });
+  return res;
 }

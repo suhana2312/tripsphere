@@ -7,6 +7,7 @@ import { useQuery } from '@tanstack/react-query';
 import { List, Map as MapIcon, SlidersHorizontal, XCircle } from 'lucide-react';
 import { apiFetch, formatMoney } from '@/lib/api';
 import { SearchBar } from '@/components/SearchBar';
+import { PropertyMap } from '@/components/PropertyMap';
 
 interface PropertyItem {
   id: string;
@@ -16,6 +17,7 @@ interface PropertyItem {
   demoRating: string;
   latitude: string;
   longitude: string;
+  availableRoomsCount?: number;
   destination: { name: string; country: string };
   images: Array<{ url: string }>;
   roomTypes: Array<{ baseRateMinor: number }>;
@@ -26,20 +28,38 @@ function SearchContent() {
   const sp = useSearchParams();
   const router = useRouter();
   const destination = sp.get('destination') || '';
+  const checkIn = sp.get('checkIn') || '';
+  const checkOut = sp.get('checkOut') || '';
+  const guests = Number(sp.get('guests') || 2);
+  const rooms = Number(sp.get('rooms') || 1);
   const category = sp.get('category') || '';
+  const policy = sp.get('policy') || '';
   const minRating = sp.get('minRating') || '';
-  const page = Number(sp.get('page') || 1);
+  const sort = sp.get('sort') || 'relevance';
   const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
 
-  const queryStr = new URLSearchParams({
-    ...(destination ? { destination } : {}),
-    ...(category ? { category } : {}),
-    ...(minRating ? { minRating } : {}),
-    page: String(page),
-    limit: '12',
-  }).toString();
+  const queryParams = new URLSearchParams();
+  if (destination) queryParams.set('destination', destination);
+  if (checkIn) queryParams.set('checkIn', checkIn);
+  if (checkOut) queryParams.set('checkOut', checkOut);
+  queryParams.set('guests', String(guests));
+  queryParams.set('rooms', String(rooms));
+  if (category) queryParams.set('category', category);
+  if (policy) queryParams.set('policy', policy);
+  if (minRating) queryParams.set('minRating', minRating);
+  if (sort) queryParams.set('sort', sort);
 
-  const { data: properties = [], isLoading } = useQuery({
+  const queryStr = queryParams.toString();
+
+  // Preserve stay parameters when navigating to a property
+  const staySuffixParams = new URLSearchParams();
+  if (checkIn) staySuffixParams.set('checkIn', checkIn);
+  if (checkOut) staySuffixParams.set('checkOut', checkOut);
+  staySuffixParams.set('guests', String(guests));
+  staySuffixParams.set('rooms', String(rooms));
+  const staySuffix = `?${staySuffixParams.toString()}`;
+
+  const { data: properties = [], isLoading, error } = useQuery({
     queryKey: ['search-properties', queryStr],
     queryFn: () => apiFetch<PropertyItem[]>(`/properties?${queryStr}`),
   });
@@ -48,13 +68,28 @@ function SearchContent() {
     const next = new URLSearchParams(sp.toString());
     if (val) next.set(key, val);
     else next.delete(key);
-    next.set('page', '1');
+    router.push(`/search?${next.toString()}`);
+  };
+
+  const clearAllFilters = () => {
+    const next = new URLSearchParams();
+    if (checkIn) next.set('checkIn', checkIn);
+    if (checkOut) next.set('checkOut', checkOut);
+    next.set('guests', String(guests));
+    next.set('rooms', String(rooms));
     router.push(`/search?${next.toString()}`);
   };
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
-      <SearchBar initialDestination={destination} />
+      <SearchBar
+        key={`${destination}-${checkIn}-${checkOut}-${guests}-${rooms}`}
+        initialDestination={destination}
+        initialCheckIn={checkIn || undefined}
+        initialCheckOut={checkOut || undefined}
+        initialGuests={guests}
+        initialRooms={rooms}
+      />
 
       <div className="mt-6 flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">
@@ -77,6 +112,18 @@ function SearchContent() {
           </select>
 
           <select
+            aria-label="Filter by cancellation policy"
+            value={policy}
+            onChange={(e) => updateFilter('policy', e.target.value)}
+            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+          >
+            <option value="">Any Cancellation Policy</option>
+            <option value="flexible">Flexible 24h</option>
+            <option value="moderate">Moderate 72h</option>
+            <option value="strict">Strict Non-Refundable</option>
+          </select>
+
+          <select
             aria-label="Minimum rating"
             value={minRating}
             onChange={(e) => updateFilter('minRating', e.target.value)}
@@ -87,10 +134,22 @@ function SearchContent() {
             <option value="4.0">4.0★ & up (Demo)</option>
           </select>
 
-          {(destination || category || minRating) && (
+          <select
+            aria-label="Sort results"
+            value={sort}
+            onChange={(e) => updateFilter('sort', e.target.value)}
+            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+          >
+            <option value="relevance">Sort: Relevance</option>
+            <option value="price_asc">Price: Low to High</option>
+            <option value="price_desc">Price: High to Low</option>
+            <option value="rating">Demo Rating: High to Low</option>
+          </select>
+
+          {(destination || category || policy || minRating) && (
             <button
               type="button"
-              onClick={() => router.push('/search')}
+              onClick={clearAllFilters}
               className="inline-flex items-center gap-1 text-xs font-semibold text-danger hover:underline"
             >
               <XCircle className="h-3.5 w-3.5" /> Clear All Filters
@@ -98,25 +157,34 @@ function SearchContent() {
           )}
         </div>
 
-        <div className="flex rounded-lg border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-900">
-          <button
-            type="button"
-            onClick={() => setViewMode('list')}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold ${viewMode === 'list' ? 'bg-primary text-white' : ''}`}
-          >
-            <List className="h-3.5 w-3.5" /> List
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('map')}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold ${viewMode === 'map' ? 'bg-primary text-white' : ''}`}
-          >
-            <MapIcon className="h-3.5 w-3.5" /> Map
-          </button>
+        <div className="flex items-center gap-3">
+          <span className="text-xs font-semibold text-slate-500 dark:text-slate-300">
+            {properties.length} properties found
+          </span>
+          <div className="flex rounded-lg border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-900">
+            <button
+              type="button"
+              onClick={() => setViewMode('list')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold ${viewMode === 'list' ? 'bg-primary text-white' : ''}`}
+            >
+              <List className="h-3.5 w-3.5" /> List
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('map')}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-semibold ${viewMode === 'map' ? 'bg-primary text-white' : ''}`}
+            >
+              <MapIcon className="h-3.5 w-3.5" /> Map
+            </button>
+          </div>
         </div>
       </div>
 
-      {isLoading ? (
+      {error ? (
+        <div role="alert" className="mt-8 rounded-2xl border border-red-200 bg-red-50 p-6 text-sm font-semibold text-danger">
+          {error instanceof Error ? error.message : 'Invalid search parameters'}
+        </div>
+      ) : isLoading ? (
         <div className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-3">
           {[1, 2, 3].map((i) => (
             <div key={i} className="h-64 animate-pulse rounded-2xl bg-slate-200 dark:bg-slate-800" />
@@ -125,37 +193,33 @@ function SearchContent() {
       ) : properties.length === 0 ? (
         <div className="mt-12 rounded-2xl border border-dashed border-slate-300 p-10 text-center">
           <p className="font-heading text-lg font-bold">No properties match your filters</p>
-          <p className="mt-1 text-sm text-slate-500">Try clearing filters or choosing another destination.</p>
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-300">Try clearing filters or choosing another destination.</p>
+          <button type="button" onClick={clearAllFilters} className="mt-4 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white">
+            Reset Filters
+          </button>
         </div>
       ) : viewMode === 'map' ? (
-        <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-          <p className="text-sm font-semibold text-primary">OpenStreetMap Coordinates View ({properties.length} properties)</p>
-          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {properties.map((p) => (
-              <Link key={p.id} href={`/properties/${p.slug}`} className="rounded-xl border border-slate-200 p-3 hover:border-primary dark:border-slate-700">
-                <p className="font-bold">{p.name}</p>
-                <p className="text-xs text-slate-500">{p.destination.name} • {Number(p.latitude).toFixed(3)}, {Number(p.longitude).toFixed(3)}</p>
-                <p className="mt-1 text-xs font-semibold text-primary">{p.roomTypes[0] ? formatMoney(p.roomTypes[0].baseRateMinor) : ''}/night</p>
-              </Link>
-            ))}
-          </div>
-          <p className="mt-4 text-xs text-slate-400">Map attribution: © OpenStreetMap contributors</p>
+        <div className="mt-6">
+          <PropertyMap properties={properties} querySuffix={staySuffix} />
         </div>
       ) : (
         <div className="mt-6 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {properties.map((p) => (
             <Link
               key={p.id}
-              href={`/properties/${p.slug}`}
+              href={`/properties/${p.slug}${staySuffix}`}
               className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:shadow-md dark:border-slate-800 dark:bg-slate-900"
             >
               <img src={p.images[0]?.url || ''} alt={p.name} className="h-44 w-full object-cover" />
               <div className="p-4">
-                <div className="flex items-center justify-between text-xs text-slate-500">
+                <div className="flex items-center justify-between text-xs text-slate-600 dark:text-slate-300">
                   <span>{p.destination.name}, {p.destination.country}</span>
                   <span>{p.cancellationPolicy?.name}</span>
                 </div>
                 <h2 className="mt-1 font-heading text-lg font-bold">{p.name}</h2>
+                <p className="mt-1 text-xs text-success font-semibold">
+                  {p.availableRoomsCount ?? 5} rooms available for {guests} guest(s)
+                </p>
                 <div className="mt-3 flex items-center justify-between">
                   <span className="font-bold text-primary">
                     {p.roomTypes[0] ? `${formatMoney(p.roomTypes[0].baseRateMinor)}/night` : 'N/A'}

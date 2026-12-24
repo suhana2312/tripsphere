@@ -118,3 +118,39 @@ def test_pricing_http_endpoint_and_benchmark():
         calculate_price_quote(req)
     elapsed = time.perf_counter() - start
     assert elapsed < 0.5
+
+
+def test_horizon_kyoto_exact_pricing_reconciliation_regression():
+    """
+    Regression test for Audit Defect #1:
+    2027-02-10..2027-02-13 at $145.00/night (includes Friday Feb 12 weekend 1.15x).
+    Every component must sum strictly to total_minor ($526.56).
+    """
+    req = PriceQuoteRequest(
+        room_type_id="rt-1-1",
+        check_in=date(2027, 2, 10),
+        check_out=date(2027, 2, 13),
+        room_count=1,
+        guests=2,
+        base_rate_minor=14500,
+    )
+    res = calculate_price_quote(req)
+    assert res.base_subtotal_minor == 43500
+    assert res.weekend_delta_minor == 2175
+    assert res.taxable_subtotal_minor == 45675
+    assert res.tax_minor == 5481
+    assert res.service_fee_minor == 1500
+    assert res.total_minor == 52656
+
+    reconciled = (
+        res.base_subtotal_minor
+        + res.seasonal_delta_minor
+        + res.weekend_delta_minor
+        + res.occupancy_delta_minor
+        + res.extra_guest_minor
+        - res.discount_minor
+        + res.tax_minor
+        + res.service_fee_minor
+    )
+    assert reconciled == res.total_minor
+
