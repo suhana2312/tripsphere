@@ -1,9 +1,9 @@
 import crypto from 'crypto';
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/authServer';
-import { DEMO_PROPERTIES, getState, saveState } from '@/lib/serverStore';
+import { DEMO_PROPERTIES, loadState, persistState } from '@/lib/serverStore';
 
-function enrichReservation(r: ReturnType<typeof getState>['reservations'][string]) {
+function enrichReservation(r: Awaited<ReturnType<typeof loadState>>['reservations'][string]) {
   const prop = DEMO_PROPERTIES.find((p) => p.id === r.propertyId);
   const rt = prop?.roomTypes.find((t) => t.id === r.roomTypeId);
   return {
@@ -17,7 +17,7 @@ export async function GET(req: Request) {
   const { user, errorResponse } = await requireAuth(req);
   if (errorResponse) return errorResponse;
 
-  const state = getState();
+  const state = await loadState();
   const mine = Object.values(state.reservations)
     .filter((r) => r.userId === user!.id)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
@@ -41,7 +41,7 @@ export async function POST(req: Request) {
     );
   }
 
-  const state = getState();
+  const state = await loadState();
   const hold = state.holds[holdId];
   if (!hold) {
     return NextResponse.json({ success: false, error: { code: 'HOLD_NOT_FOUND', message: 'Inventory hold not found.' } }, { status: 404 });
@@ -51,11 +51,10 @@ export async function POST(req: Request) {
   }
   if (hold.status !== 'ACTIVE' || new Date(hold.expiresAt).getTime() <= Date.now()) {
     hold.status = 'EXPIRED';
-    saveState();
+    await persistState(state);
     return NextResponse.json({ success: false, error: { code: 'HOLD_EXPIRED', message: 'Inventory hold has expired. Please check availability again.' } }, { status: 409 });
   }
 
-  // Idempotent return if reservation already created for this hold
   const existing = Object.values(state.reservations).find((r) => r.holdId === holdId);
   if (existing) {
     return NextResponse.json({ success: true, data: enrichReservation(existing) });
@@ -95,7 +94,7 @@ export async function POST(req: Request) {
   };
 
   state.reservations[id] = newRes;
-  saveState();
+  await persistState(state);
 
   return NextResponse.json({ success: true, data: enrichReservation(newRes) }, { status: 201 });
 }

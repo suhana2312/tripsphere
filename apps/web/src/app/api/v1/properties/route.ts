@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { DEMO_PROPERTIES, getAvailablePhysicalRoomIds, getState, validateBookingDates } from '@/lib/serverStore';
+import { DEMO_PROPERTIES, getAvailablePhysicalRoomIds, loadState, validateBookingDates } from '@/lib/serverStore';
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
@@ -28,14 +28,15 @@ export async function GET(req: Request) {
     );
   }
 
-  const state = getState();
+  const state = await loadState();
 
   const enriched = DEMO_PROPERTIES.map((p) => {
     const totalAvailableRooms = p.roomTypes.reduce((sum, rt) => {
       if (checkIn && checkOut) {
         return sum + getAvailablePhysicalRoomIds(state, rt.id, checkIn, checkOut).length;
       }
-      return sum + rt.physicalRooms.length;
+      const blocked = state.inventoryOverrides[rt.id]?.blockedUnits ?? 0;
+      return sum + Math.max(0, rt.physicalRooms.length - blocked);
     }, 0);
     const maxCap = Math.max(...p.roomTypes.map((r) => r.maxOccupancy));
     return { ...p, availableRoomsCount: totalAvailableRooms, maxRoomOccupancy: maxCap };

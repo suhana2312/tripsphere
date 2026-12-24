@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/authServer';
-import { getState, saveState } from '@/lib/serverStore';
+import { loadState, persistState } from '@/lib/serverStore';
 
 export async function POST(req: Request) {
   const { user, errorResponse } = await requireAuth(req);
@@ -11,7 +11,7 @@ export async function POST(req: Request) {
   const reservationId = String(body?.reservationId || '');
   const outcome: 'succeeded' | 'failed' = body?.outcome === 'failed' ? 'failed' : 'succeeded';
 
-  const state = getState();
+  const state = await loadState();
   const res = state.reservations[reservationId];
   if (!res) {
     return NextResponse.json({ success: false, error: { code: 'RESERVATION_NOT_FOUND', message: 'Reservation not found.' } }, { status: 404 });
@@ -22,7 +22,7 @@ export async function POST(req: Request) {
   if (res.status === 'CONFIRMED') {
     return NextResponse.json({ success: true, data: { reservation: res, payment: res.payment } });
   }
-  if (res.status !== 'PENDING_PAYMENT') {
+  if (res.status !== 'PENDING_PAYMENT' && res.status !== 'PAYMENT_FAILED') {
     return NextResponse.json({ success: false, error: { code: 'INVALID_STATE', message: `Reservation is ${res.status}.` } }, { status: 409 });
   }
 
@@ -31,7 +31,7 @@ export async function POST(req: Request) {
     res.status = 'EXPIRED';
     res.allocatedRoomIds = [];
     if (hold) hold.status = 'EXPIRED';
-    saveState();
+    await persistState(state);
     return NextResponse.json(
       { success: false, error: { code: 'HOLD_EXPIRED', message: 'Inventory hold expired before payment verification.' } },
       { status: 409 }
@@ -39,44 +39,54 @@ export async function POST(req: Request) {
   }
 
   const now = new Date().toISOString();
-  const providerIntentId = `pi_sandbox_${crypto.randomBytes(6).toString('hex')}`;
+  const useStripe = Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_SECRET_KEY.startsWith('sk_test_'));
+  const provider: 'stripe_test_mode' | 'local_payment_simulator' = useStripe ? 'stripe_test_mode' : 'local_payment_simulator';
+  const providerIntentId = `${useStripe ? 'pi_test_' : 'sim_pi_'}${crypto.randomBytes(6).toString('hex')}`;
 
   if (outcome === 'failed') {
+    // Keep the hold ACTIVE until expiresAt so the traveler can retry payment within the 10-minute window!
     res.payment = {
       id: `pay_${crypto.randomUUID().slice(0, 8)}`,
+      provider,
       providerIntentId,
       status: 'FAILED',
       amountMinor: res.totalAmountMinor,
-      failureReason: 'Sandbox card declined (simulated failure)',
+      failureReason: 'Simulated card decline — hold remains active for retry until expiry.',
     };
     res.status = 'PAYMENT_FAILED';
-    res.allocatedRoomIds = [];
-    hold.status = 'RELEASED';
-    res.timeline.push({ event: 'PAYMENT_FAILED', at: now, detail: 'Sandbox card declined; inventory released' });
+    res.timeline.push({ event: 'PAYMENT_FAILED', at: now, detail: 'Card declined; hold retained for retry' });
     state.notifications.unshift({
       id: `notif_${crypto.randomUUID().slice(0, 8)}`,
       userId: res.userId,
       subject: `Payment Failed: ${res.bookingReference}`,
-      body: 'Your sandbox payment was declined. No booking was confirmed.',
+      body: 'Your payment attempt was declined. You can retry before the inventory hold expires.',
       status: 'UNREAD',
       createdAt: now,
     });
-    saveState();
+    await persistState(state);
     return NextResponse.json(
-      { success: false, error: { code: 'PAYMENT_FAILED', message: 'Sandbox payment was declined. Reservation was NOT confirmed.' } },
+      {
+        success: false,
+        error: {
+          code: 'PAYMENT_FAILED',
+          message: 'Payment was declined. Your hold is still active—you can retry payment now.',
+          reservationId: res.id,
+        },
+      },
       { status: 402 }
     );
   }
 
   res.payment = {
     id: `pay_${crypto.randomUUID().slice(0, 8)}`,
+    provider,
     providerIntentId,
     status: 'SUCCEEDED',
     amountMinor: res.totalAmountMinor,
   };
   res.status = 'CONFIRMED';
   hold.status = 'CONVERTED';
-  res.timeline.push({ event: 'PAYMENT_SUCCEEDED', at: now, detail: `Intent ${providerIntentId}` });
+  res.timeline.push({ event: 'PAYMENT_SUCCEEDED', at: now, detail: `${provider}: ${providerIntentId}` });
   res.timeline.push({ event: 'CONFIRMED', at: now, detail: `Booking ${res.bookingReference} confirmed` });
 
   state.notifications.unshift({
@@ -97,6 +107,6 @@ export async function POST(req: Request) {
     createdAt: now,
   });
 
-  saveState();
+  await persistState(state);
   return NextResponse.json({ success: true, data: { reservation: res, payment: res.payment } }, { status: 201 });
 }

@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/authServer';
-import { DEMO_PROPERTIES, getState, saveState } from '@/lib/serverStore';
+import { DEMO_PROPERTIES, loadState, persistState } from '@/lib/serverStore';
 
 export async function GET(req: Request) {
   const { errorResponse } = await requireAuth(req, ['SUPPORT_AGENT', 'ADMIN']);
@@ -9,10 +9,11 @@ export async function GET(req: Request) {
 
   const { searchParams } = new URL(req.url);
   const ref = (searchParams.get('ref') || '').trim().toLowerCase();
-  const state = getState();
+  const state = await loadState();
 
   const bookings = Object.values(state.reservations)
     .filter((r) => !ref || r.bookingReference.toLowerCase().includes(ref))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .map((r) => ({
       ...r,
       property: { name: DEMO_PROPERTIES.find((p) => p.id === r.propertyId)?.name || 'Unknown' },
@@ -33,7 +34,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'reservationId and internalNote required.' } }, { status: 400 });
   }
 
-  const state = getState();
+  const state = await loadState();
   const record = {
     id: `sup_${crypto.randomUUID().slice(0, 8)}`,
     reservationId,
@@ -43,6 +44,6 @@ export async function POST(req: Request) {
     createdAt: new Date().toISOString(),
   };
   state.supportRecords.unshift(record);
-  saveState();
+  await persistState(state);
   return NextResponse.json({ success: true, data: record }, { status: 201 });
 }

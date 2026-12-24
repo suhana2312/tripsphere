@@ -39,6 +39,7 @@ export default function CheckoutPage() {
   const [guestEmail, setGuestEmail] = useState('traveler@tripsphere.local');
   const [secondsLeft, setSecondsLeft] = useState<number>(600);
   const [submitting, setSubmitting] = useState(false);
+  const [pendingReservationId, setPendingReservationId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const { data: hold, isLoading, error: loadError } = useQuery({
@@ -70,18 +71,24 @@ export default function CheckoutPage() {
     setSubmitting(true);
     setError(null);
     try {
-      const reservation = await apiFetch<{ id: string }>('/reservations', {
-        method: 'POST',
-        body: JSON.stringify({
-          holdId,
-          guests: [{ fullName: guestName.trim(), email: guestEmail.trim(), isPrimary: true }],
-        }),
-      });
+      let reservationId = pendingReservationId;
+      if (!reservationId) {
+        const reservation = await apiFetch<{ id: string }>('/reservations', {
+          method: 'POST',
+          body: JSON.stringify({
+            holdId,
+            guests: [{ fullName: guestName.trim(), email: guestEmail.trim(), isPrimary: true }],
+          }),
+        });
+        reservationId = reservation.id;
+        setPendingReservationId(reservationId);
+      }
+
       await apiFetch('/payments/intent', {
         method: 'POST',
-        body: JSON.stringify({ reservationId: reservation.id, outcome }),
+        body: JSON.stringify({ reservationId, outcome }),
       });
-      router.push(`/booking/${reservation.id}`);
+      router.push(`/booking/${reservationId}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Payment processing failed.');
       setSubmitting(false);
@@ -107,6 +114,13 @@ export default function CheckoutPage() {
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+      <div className="mb-4 flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-300">
+        <span className="text-primary">1. Stay Review</span> →
+        <span className="text-primary">2. Guest Details</span> →
+        <span className="text-primary">3. Sandbox Payment</span> →
+        <span>4. Confirmation</span>
+      </div>
+
       <div className={`flex items-center justify-between rounded-2xl p-4 text-sm font-semibold ${expired ? 'bg-red-50 text-danger' : secondsLeft < 120 ? 'bg-orange-50 text-highlight' : 'bg-blue-50 text-primary'}`}>
         <span className="flex items-center gap-2">
           {expired ? <ShieldAlert className="h-5 w-5" /> : <Clock className="h-5 w-5" />}
@@ -121,8 +135,12 @@ export default function CheckoutPage() {
 
       <div className="mt-6 grid grid-cols-1 gap-8 md:grid-cols-3">
         <div className="md:col-span-2 space-y-4 rounded-2xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-          <h1 className="font-heading text-2xl font-bold">Guest Details & Sandbox Payment</h1>
-          {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm font-semibold text-danger">{error}</p>}
+          <h1 className="font-heading text-2xl font-bold">Guest Details & Payment Simulator</h1>
+          {error && (
+            <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm font-semibold text-danger">
+              {error}
+            </div>
+          )}
 
           <label className="block text-sm">
             <span className="font-semibold">Primary Guest Full Name</span>
@@ -135,9 +153,11 @@ export default function CheckoutPage() {
 
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
             <p className="flex items-center gap-2 font-bold text-slate-800 dark:text-white">
-              <CreditCard className="h-4 w-4 text-primary" /> Stripe Sandbox Mode (No Real Card Charged)
+              <CreditCard className="h-4 w-4 text-primary" /> Local Payment Simulator / Stripe Test Mode (No Real Card Charged)
             </p>
-            <p className="mt-1">Choose a sandbox outcome to verify reservation confirmation or failure handling.</p>
+            <p className="mt-1">
+              If a payment attempt fails, your inventory hold remains active until the timer reaches 00:00 so you can retry payment safely.
+            </p>
           </div>
 
           <div className="flex flex-col gap-3 sm:flex-row">
@@ -147,7 +167,7 @@ export default function CheckoutPage() {
               onClick={() => handleCheckout('succeeded')}
               className="flex-1 rounded-xl bg-primary py-3 font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
             >
-              {submitting ? 'Processing...' : `Pay ${formatMoney(q.totalMinor)} (Sandbox Success)`}
+              {submitting ? 'Processing...' : pendingReservationId ? `Retry Payment ${formatMoney(q.totalMinor)}` : `Pay ${formatMoney(q.totalMinor)} (Sandbox Success)`}
             </button>
             <button
               type="button"
@@ -158,6 +178,12 @@ export default function CheckoutPage() {
               <XCircle className="h-4 w-4" /> Simulate Payment Failure
             </button>
           </div>
+
+          {expired && (
+            <Link href="/search" className="inline-block rounded-xl bg-secondary px-4 py-2 text-xs font-semibold text-white">
+              Check Availability Again
+            </Link>
+          )}
         </div>
 
         <aside className="rounded-2xl border border-slate-200 bg-white p-5 h-fit dark:border-slate-800 dark:bg-slate-900">

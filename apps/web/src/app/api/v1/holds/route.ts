@@ -4,8 +4,8 @@ import { requireAuth } from '@/lib/authServer';
 import {
   DEMO_PROPERTIES,
   getAvailablePhysicalRoomIds,
-  getState,
-  saveState,
+  loadState,
+  persistState,
   validateBookingDates,
 } from '@/lib/serverStore';
 
@@ -45,7 +45,7 @@ export async function POST(req: Request) {
     );
   }
 
-  const state = getState();
+  const state = await loadState();
   const availableIds = getAvailablePhysicalRoomIds(state, rt.id, checkIn, checkOut);
   if (availableIds.length < roomCount) {
     return NextResponse.json(
@@ -54,7 +54,6 @@ export async function POST(req: Request) {
     );
   }
 
-  // Authoritative FastAPI Pricing Engine call
   let quotation;
   try {
     const resp = await fetch(`${ENGINE_URL}/pricing/quote`, {
@@ -88,31 +87,16 @@ export async function POST(req: Request) {
       };
     }
   } catch {
-    // fallback below
+    // checked below
   }
 
   if (!quotation) {
-    const nights = Math.round((new Date(checkOut).getTime() - new Date(checkIn).getTime()) / 86400000);
-    const baseSubtotal = rt.baseRateMinor * roomCount * nights;
-    const tax = Math.round(baseSubtotal * 0.12);
-    const serviceFee = 1500 * roomCount;
-    quotation = {
-      id: `qt_${crypto.randomUUID().slice(0, 12)}`,
-      ruleVersion: '2026.1.0-fallback',
-      baseSubtotalMinor: baseSubtotal,
-      seasonalDeltaMinor: 0,
-      weekendDeltaMinor: 0,
-      occupancyDeltaMinor: 0,
-      extraGuestMinor: 0,
-      discountMinor: 0,
-      taxMinor: tax,
-      serviceFeeMinor: serviceFee,
-      totalMinor: baseSubtotal + tax + serviceFee,
-      currency: 'USD',
-    };
+    return NextResponse.json(
+      { success: false, error: { code: 'PRICING_SERVICE_UNAVAILABLE', message: 'Authoritative pricing engine is temporarily unavailable. Please retry.' } },
+      { status: 503 }
+    );
   }
 
-  // Opaque server-generated Hold ID (no encoded payload in URL)
   const holdId = `hold_${crypto.randomUUID()}`;
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
 
@@ -131,7 +115,7 @@ export async function POST(req: Request) {
     quotation,
     createdAt: new Date().toISOString(),
   };
-  saveState();
+  await persistState(state);
 
   return NextResponse.json({ success: true, data: { holdId, expiresAt, quotation } }, { status: 201 });
 }

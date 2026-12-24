@@ -1,13 +1,13 @@
 import crypto from 'crypto';
 import { NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/authServer';
-import { getState, saveState } from '@/lib/serverStore';
+import { loadState, persistState } from '@/lib/serverStore';
 
 export async function GET(req: Request) {
   const { user, errorResponse } = await requireAuth(req);
   if (errorResponse) return errorResponse;
 
-  const state = getState();
+  const state = await loadState();
   const mine = state.itineraries.filter((i) => i.userId === user!.id);
   return NextResponse.json({ success: true, data: mine });
 }
@@ -17,7 +17,7 @@ export async function POST(req: Request) {
   if (errorResponse) return errorResponse;
 
   const body = await req.json().catch(() => ({}));
-  const state = getState();
+  const state = await loadState();
 
   if (body.itineraryId) {
     const itin = state.itineraries.find((i) => i.id === body.itineraryId && i.userId === user!.id);
@@ -31,7 +31,7 @@ export async function POST(req: Request) {
     };
     itin.items.push(item);
     itin.items.sort((a, b) => a.startsAt.localeCompare(b.startsAt));
-    saveState();
+    await persistState(state);
     return NextResponse.json({ success: true, data: item }, { status: 201 });
   }
 
@@ -42,6 +42,6 @@ export async function POST(req: Request) {
     items: [],
   };
   state.itineraries.push(created);
-  saveState();
+  await persistState(state);
   return NextResponse.json({ success: true, data: created }, { status: 201 });
 }

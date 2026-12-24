@@ -1,9 +1,11 @@
 import fs from 'fs';
 import crypto from 'crypto';
+import { get, put } from '@vercel/blob';
 import { DEMO_DESTINATIONS, DEMO_PROPERTIES } from './demoStore';
 import type { RoleName } from './authServer';
 
 const STATE_PATH = '/tmp/tripsphere-state.json';
+const BLOB_KEY = 'tripsphere/authoritative-state.json';
 
 export interface StoredUser {
   id: string;
@@ -66,6 +68,7 @@ export interface StoredReservation {
   guests: Array<{ fullName: string; email: string; phone?: string; isPrimary: boolean }>;
   payment?: {
     id: string;
+    provider: 'stripe_test_mode' | 'local_payment_simulator';
     providerIntentId: string;
     status: 'INITIATED' | 'SUCCEEDED' | 'FAILED';
     amountMinor: number;
@@ -76,7 +79,7 @@ export interface StoredReservation {
     providerRefundId: string;
     amountMinor: number;
     penaltyMinor: number;
-    status: 'SUCCEEDED';
+    status: 'SUCCEEDED' | 'PENDING' | 'FAILED';
     reason: string;
     createdAt: string;
   };
@@ -181,7 +184,13 @@ function createInitialState(): ServerState {
           currency: 'USD',
         },
         guests: [{ fullName: 'Maya Lin', email: 'traveler@tripsphere.local', isPrimary: true }],
-        payment: { id: 'pay-seed-1', providerIntentId: 'pi_sandbox_seed_0001', status: 'SUCCEEDED', amountMinor: 52656 },
+        payment: {
+          id: 'pay-seed-1',
+          provider: 'local_payment_simulator',
+          providerIntentId: 'sim_seed_0001',
+          status: 'SUCCEEDED',
+          amountMinor: 52656,
+        },
         createdAt: new Date().toISOString(),
         timeline: [
           { event: 'HOLD_CREATED', at: new Date().toISOString(), detail: 'Initial seeded hold' },
@@ -217,7 +226,22 @@ declare global {
   var __tripsphereState: ServerState | undefined;
 }
 
-export function getState(): ServerState {
+export async function loadState(): Promise<ServerState> {
+  if (process.env.BLOB_READ_WRITE_TOKEN) {
+    try {
+      const result = await get(BLOB_KEY, { access: 'private' });
+      if (result && result.statusCode === 200 && result.stream) {
+        const text = await new Response(result.stream).text();
+        const parsed = JSON.parse(text) as ServerState;
+        expireStaleHoldsInMemory(parsed);
+        globalThis.__tripsphereState = parsed;
+        return parsed;
+      }
+    } catch {
+      // First boot before blob exists
+    }
+  }
+
   if (!globalThis.__tripsphereState) {
     try {
       if (fs.existsSync(STATE_PATH)) {
@@ -227,20 +251,31 @@ export function getState(): ServerState {
       // ignore
     }
   }
+
   if (!globalThis.__tripsphereState) {
     globalThis.__tripsphereState = createInitialState();
-    saveState();
+    await persistState(globalThis.__tripsphereState);
   }
+
   expireStaleHoldsInMemory(globalThis.__tripsphereState);
   return globalThis.__tripsphereState;
 }
 
-export function saveState() {
-  if (!globalThis.__tripsphereState) return;
+export async function persistState(state: ServerState): Promise<void> {
+  globalThis.__tripsphereState = state;
+  if (process.env.BLOB_READ_WRITE_TOKEN) {
+    await put(BLOB_KEY, JSON.stringify(state), {
+      access: 'private',
+      addRandomSuffix: false,
+      allowOverwrite: true,
+      contentType: 'application/json',
+    });
+    return;
+  }
   try {
-    fs.writeFileSync(STATE_PATH, JSON.stringify(globalThis.__tripsphereState), 'utf-8');
+    fs.writeFileSync(STATE_PATH, JSON.stringify(state), 'utf-8');
   } catch {
-    // ignore read-only fs errors if any
+    // ignore
   }
 }
 
@@ -262,6 +297,9 @@ export function getAvailablePhysicalRoomIds(state: ServerState, roomTypeId: stri
   const rt = prop?.roomTypes.find((r) => r.id === roomTypeId);
   if (!rt) return [];
 
+  const blockedUnits = state.inventoryOverrides[roomTypeId]?.blockedUnits ?? 0;
+  const activePool = rt.physicalRooms.slice(0, Math.max(0, rt.physicalRooms.length - blockedUnits));
+
   const occupied = new Set<string>();
   for (const h of Object.values(state.holds)) {
     if (h.roomTypeId === roomTypeId && h.status === 'ACTIVE' && datesOverlap(h.checkIn, h.checkOut, checkIn, checkOut)) {
@@ -274,7 +312,7 @@ export function getAvailablePhysicalRoomIds(state: ServerState, roomTypeId: stri
     }
   }
 
-  return rt.physicalRooms.map((pr) => pr.id).filter((id) => !occupied.has(id));
+  return activePool.map((pr) => pr.id).filter((id) => !occupied.has(id));
 }
 
 export function validateBookingDates(checkIn: string, checkOut: string): string | null {

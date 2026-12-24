@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { NextResponse } from 'next/server';
 import { signSessionToken } from '@/lib/authServer';
-import { getState, hashPassword, saveState } from '@/lib/serverStore';
+import { hashPassword, loadState, persistState } from '@/lib/serverStore';
 
 export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
@@ -16,7 +16,7 @@ export async function POST(req: Request) {
     );
   }
 
-  const state = getState();
+  const state = await loadState();
   if (state.users.some((u) => u.email === email)) {
     return NextResponse.json(
       { success: false, error: { code: 'EMAIL_EXISTS', message: 'An account with this email already exists.' } },
@@ -34,7 +34,7 @@ export async function POST(req: Request) {
     isActive: true,
   };
   state.users.push(newUser);
-  saveState();
+  await persistState(state);
 
   const sessionUser = { id: newUser.id, email: newUser.email, fullName: newUser.fullName, roles: newUser.roles };
   const accessToken = signSessionToken(sessionUser);

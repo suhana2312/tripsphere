@@ -1,13 +1,13 @@
 import { NextResponse } from 'next/server';
 import { signSessionToken } from '@/lib/authServer';
-import { getState, verifyPassword } from '@/lib/serverStore';
+import { loadState, verifyPassword } from '@/lib/serverStore';
 
 export async function POST(req: Request) {
   const body = await req.json().catch(() => ({}));
   const email = String(body?.email || '').trim().toLowerCase();
   const password = String(body?.password || '');
 
-  const state = getState();
+  const state = await loadState();
   const user = state.users.find((u) => u.email === email);
   if (!user || !user.isActive || !verifyPassword(password, user.passwordHash)) {
     return NextResponse.json(

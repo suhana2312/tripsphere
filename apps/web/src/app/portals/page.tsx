@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Lock, ShieldAlert } from 'lucide-react';
+import { Download, Lock, RotateCcw, ShieldAlert, XCircle } from 'lucide-react';
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { apiFetch, formatMoney } from '@/lib/api';
 
@@ -13,6 +13,7 @@ export default function StaffPortalsPage() {
   const [noteTargetId, setNoteTargetId] = useState('');
   const [noteText, setNoteText] = useState('');
   const [blockError, setBlockError] = useState<string | null>(null);
+  const [actionMsg, setActionMsg] = useState<string | null>(null);
 
   const { data: me, isLoading: authLoading, error: authError } = useQuery({
     queryKey: ['auth-me'],
@@ -30,7 +31,8 @@ export default function StaffPortalsPage() {
     queryFn: () =>
       apiFetch<{
         properties: Array<{ id: string; name: string; destination: { name: string }; roomTypes: Array<{ id: string; name: string; physicalRooms: Array<{ id: string }> }> }>;
-        reservations: Array<{ id: string; bookingReference: string; status: string; totalAmountMinor: number }>;
+        reservations: Array<{ id: string; bookingReference: string; status: string; checkIn: string; checkOut: string; totalAmountMinor: number }>;
+        inventoryOverrides: Record<string, { blockedUnits: number }>;
         metrics: { totalReservations: number; confirmedCount: number; cancelledCount: number; sandboxRevenueMinor: number };
       }>('/manager/properties'),
     enabled: isManager,
@@ -39,7 +41,7 @@ export default function StaffPortalsPage() {
   const { data: supportBookings = [] } = useQuery({
     queryKey: ['support-bookings', refQuery],
     queryFn: () =>
-      apiFetch<Array<{ id: string; bookingReference: string; status: string; property: { name: string }; timeline: Array<{ event: string; at: string; detail?: string }>; supportRecords: Array<{ id: string; internalNote: string }> }>>(
+      apiFetch<Array<{ id: string; bookingReference: string; status: string; totalAmountMinor: number; property: { name: string }; timeline: Array<{ event: string; at: string; detail?: string }>; supportRecords: Array<{ id: string; internalNote: string }>; refund?: { amountMinor: number; status: string } }>>(
         `/support/bookings?ref=${encodeURIComponent(refQuery)}`
       ),
     enabled: isSupport,
@@ -49,13 +51,14 @@ export default function StaffPortalsPage() {
     queryKey: ['admin-overview'],
     queryFn: () =>
       apiFetch<{
-        users: Array<{ id: string; email: string; fullName: string; roles: string[] }>;
+        users: Array<{ id: string; email: string; fullName: string; roles: string[]; isActive: boolean }>;
         properties: number;
         totalReservations: number;
         activeHolds: number;
         reservationsByStatus: Array<{ status: string; _count: { id: number } }>;
         failedJobs: Array<{ id: string; jobName: string; error: string }>;
         auditLogs: Array<{ id: string; action: string; entityType: string; entityId: string; createdAt: string }>;
+        systemHealth: { frontend: string; fastApiEngine: string; storage: string; payments: string };
       }>('/admin/overview'),
     enabled: isAdmin,
   });
@@ -83,17 +86,41 @@ export default function StaffPortalsPage() {
     );
   }
 
-  const handleBlockRoom = async (propertyId: string, roomTypeId: string, blockedUnits: number) => {
+  const handleInventoryUpdate = async (propertyId: string, roomTypeId: string, blockedUnits: number) => {
     setBlockError(null);
+    setActionMsg(null);
     try {
       await apiFetch('/manager/properties', {
         method: 'PUT',
         body: JSON.stringify({ propertyId, roomTypeId, blockedUnits }),
       });
+      setActionMsg(blockedUnits === 0 ? 'Room inventory restored.' : `Blocked ${blockedUnits} unit(s).`);
       qc.invalidateQueries({ queryKey: ['manager-data'] });
     } catch (err) {
       setBlockError(err instanceof Error ? err.message : 'Update failed');
     }
+  };
+
+  const handleExportCsv = () => {
+    if (!managerData) return;
+    const rows = ['BookingRef,Status,CheckIn,CheckOut,TotalMinor', ...managerData.reservations.map((r) => `${r.bookingReference},${r.status},${r.checkIn},${r.checkOut},${r.totalAmountMinor}`)];
+    const blob = new Blob([rows.join('\n')], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'tripsphere-property-reservations.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleSupportCancel = async (reservationId: string) => {
+    setActionMsg(null);
+    await apiFetch(`/reservations/${reservationId}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify({ reason: 'Support agent assisted cancellation & refund' }),
+    });
+    setActionMsg('Reservation cancelled and refund processed.');
+    qc.invalidateQueries({ queryKey: ['support-bookings'] });
   };
 
   const handleAddSupportNote = async (e: React.FormEvent) => {
@@ -104,7 +131,16 @@ export default function StaffPortalsPage() {
       body: JSON.stringify({ reservationId: noteTargetId, internalNote: noteText }),
     });
     setNoteText('');
+    setActionMsg('Internal support note saved.');
     qc.invalidateQueries({ queryKey: ['support-bookings'] });
+  };
+
+  const handleToggleUser = async (userId: string, isActive: boolean) => {
+    await apiFetch('/admin/overview', {
+      method: 'PATCH',
+      body: JSON.stringify({ userId, isActive }),
+    });
+    qc.invalidateQueries({ queryKey: ['admin-overview'] });
   };
 
   return (
@@ -112,6 +148,7 @@ export default function StaffPortalsPage() {
       <div>
         <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-bold text-primary">{role} PORTAL</span>
         <h1 className="mt-2 font-heading text-3xl font-extrabold">{me.fullName} — Operations Workspace</h1>
+        {actionMsg && <p className="mt-2 rounded-lg bg-green-50 p-2 text-xs font-semibold text-success">{actionMsg}</p>}
       </div>
 
       {isManager && managerData && (
@@ -123,7 +160,7 @@ export default function StaffPortalsPage() {
             <div className="rounded-2xl border bg-white p-4 dark:border-slate-800 dark:bg-slate-900"><p className="text-xs text-slate-500">Sandbox Revenue</p><p className="text-2xl font-extrabold">{formatMoney(managerData.metrics.sandboxRevenueMinor)}</p></div>
           </div>
 
-          {blockError && <p className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-danger">{blockError}</p>}
+          {blockError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-danger">{blockError}</p>}
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             {managerData.properties.map((p) => (
@@ -131,17 +168,49 @@ export default function StaffPortalsPage() {
                 <p className="font-bold">{p.name}</p>
                 <p className="text-xs text-slate-500">{p.destination.name}</p>
                 <div className="mt-3 space-y-2">
-                  {p.roomTypes.map((rt) => (
-                    <div key={rt.id} className="flex items-center justify-between text-xs">
-                      <span>{rt.name} ({rt.physicalRooms.length})</span>
-                      <button type="button" onClick={() => handleBlockRoom(p.id, rt.id, 1)} className="rounded border px-2 py-0.5 font-semibold hover:border-primary">
-                        Block 1 Unit
-                      </button>
-                    </div>
-                  ))}
+                  {p.roomTypes.map((rt) => {
+                    const blocked = managerData.inventoryOverrides[rt.id]?.blockedUnits ?? 0;
+                    return (
+                      <div key={rt.id} className="space-y-1 rounded-lg border border-slate-100 p-2 text-xs dark:border-slate-800">
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold">{rt.name}</span>
+                          <span>{rt.physicalRooms.length - blocked}/{rt.physicalRooms.length} open</span>
+                        </div>
+                        <div className="flex gap-2">
+                          <button type="button" onClick={() => handleInventoryUpdate(p.id, rt.id, blocked + 1)} className="rounded border px-2 py-0.5 font-semibold hover:border-primary">
+                            Block 1 Unit
+                          </button>
+                          {blocked > 0 && (
+                            <button type="button" onClick={() => handleInventoryUpdate(p.id, rt.id, 0)} className="inline-flex items-center gap-1 rounded border border-green-300 px-2 py-0.5 font-semibold text-success hover:bg-green-50">
+                              <RotateCcw className="h-3 w-3" /> Restore ({blocked})
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             ))}
+          </div>
+
+          <div className="rounded-2xl border bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-center justify-between">
+              <h2 className="font-heading text-lg font-bold">Property Reservations</h2>
+              <button type="button" onClick={handleExportCsv} className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold">
+                <Download className="h-3.5 w-3.5" /> Export CSV
+              </button>
+            </div>
+            <div className="mt-3 space-y-2 text-xs">
+              {managerData.reservations.map((r) => (
+                <div key={r.id} className="flex justify-between border-b pb-2 dark:border-slate-800">
+                  <span className="font-mono font-bold text-primary">{r.bookingReference}</span>
+                  <span>{r.checkIn} → {r.checkOut}</span>
+                  <span className="font-semibold">{r.status}</span>
+                  <span>{formatMoney(r.totalAmountMinor)}</span>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       )}
@@ -157,16 +226,26 @@ export default function StaffPortalsPage() {
           <div className="space-y-4">
             {supportBookings.map((b) => (
               <div key={b.id} className="rounded-2xl border bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-mono font-bold text-primary">{b.bookingReference} — {b.property.name}</span>
-                  <span className="rounded bg-slate-100 px-2.5 py-0.5 text-xs font-semibold dark:bg-slate-800">{b.status}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="rounded bg-slate-100 px-2.5 py-0.5 text-xs font-semibold dark:bg-slate-800">{b.status}</span>
+                    {(b.status === 'CONFIRMED' || b.status === 'PENDING_PAYMENT') && (
+                      <button type="button" onClick={() => handleSupportCancel(b.id)} className="inline-flex items-center gap-1 rounded border border-red-200 px-2.5 py-1 text-xs font-semibold text-danger hover:bg-red-50">
+                        <XCircle className="h-3.5 w-3.5" /> Cancel & Refund
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div className="mt-3 text-xs text-slate-500">
                   <strong>Timeline:</strong> {b.timeline.map((t) => t.event).join(' → ')}
                 </div>
+                {b.refund && (
+                  <p className="mt-1 text-xs font-semibold text-success">Refund {b.refund.status}: {formatMoney(b.refund.amountMinor)}</p>
+                )}
                 <div className="mt-2 space-y-1 text-xs">
                   {b.supportRecords.map((sr) => (
-                    <p key={sr.id} className="rounded bg-slate-50 p-2 dark:bg-slate-800">Note: {sr.internalNote}</p>
+                    <p key={sr.id} className="rounded bg-slate-50 p-2 dark:bg-slate-800">Internal Note: {sr.internalNote}</p>
                   ))}
                 </div>
                 <button type="button" onClick={() => setNoteTargetId(b.id)} className="mt-3 text-xs font-semibold text-primary hover:underline">
@@ -193,6 +272,13 @@ export default function StaffPortalsPage() {
             <div className="rounded-2xl border bg-white p-5 dark:border-slate-800 dark:bg-slate-900"><p className="text-xs text-slate-500">Active Holds</p><p className="text-3xl font-extrabold text-highlight">{adminOverview.activeHolds}</p></div>
           </div>
 
+          <div className="grid grid-cols-2 gap-3 rounded-2xl border bg-white p-5 text-xs sm:grid-cols-4 dark:border-slate-800 dark:bg-slate-900">
+            <div><p className="text-slate-500">Frontend</p><p className="font-bold text-success">{adminOverview.systemHealth.frontend}</p></div>
+            <div><p className="text-slate-500">FastAPI Engine</p><p className="font-bold text-success">{adminOverview.systemHealth.fastApiEngine}</p></div>
+            <div><p className="text-slate-500">Authoritative Storage</p><p className="font-bold text-primary">{adminOverview.systemHealth.storage}</p></div>
+            <div><p className="text-slate-500">Payment Mode</p><p className="font-bold">{adminOverview.systemHealth.payments}</p></div>
+          </div>
+
           <div className="h-72 rounded-2xl border bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
             <h3 className="font-heading text-sm font-bold">Reservations by Status (Authoritative State)</h3>
             <ResponsiveContainer width="100%" height="90%">
@@ -203,6 +289,20 @@ export default function StaffPortalsPage() {
                 <Bar dataKey="count" fill="#155EEF" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
+          </div>
+
+          <div className="rounded-2xl border bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+            <h3 className="font-heading text-lg font-bold">User Management</h3>
+            <div className="mt-3 space-y-2 text-xs">
+              {adminOverview.users.map((u) => (
+                <div key={u.id} className="flex items-center justify-between border-b pb-2 dark:border-slate-800">
+                  <span><strong>{u.fullName}</strong> ({u.email}) — {u.roles.join(', ')}</span>
+                  <button type="button" onClick={() => handleToggleUser(u.id, !u.isActive)} className="rounded border px-2 py-0.5 font-semibold">
+                    {u.isActive ? 'Active (Deactivate)' : 'Inactive (Activate)'}
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
 
           <div className="rounded-2xl border bg-white p-6 dark:border-slate-800 dark:bg-slate-900">

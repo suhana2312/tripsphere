@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { DEMO_PROPERTIES, getAvailablePhysicalRoomIds, getState, validateBookingDates } from '@/lib/serverStore';
+import { DEMO_PROPERTIES, getAvailablePhysicalRoomIds, loadState, validateBookingDates } from '@/lib/serverStore';
 
 export async function GET(req: Request, context: { params: Promise<{ idOrSlug: string }> }) {
   const { idOrSlug } = await context.params;
@@ -17,11 +17,12 @@ export async function GET(req: Request, context: { params: Promise<{ idOrSlug: s
     return NextResponse.json({ success: false, error: { code: 'NOT_FOUND', message: 'Property not found' } }, { status: 404 });
   }
 
-  const state = getState();
+  const state = await loadState();
   const roomTypes = prop.roomTypes.map((rt) => {
+    const blocked = state.inventoryOverrides[rt.id]?.blockedUnits ?? 0;
     const availableIds = checkIn && checkOut
       ? getAvailablePhysicalRoomIds(state, rt.id, checkIn, checkOut)
-      : rt.physicalRooms.map((r) => r.id);
+      : rt.physicalRooms.slice(0, Math.max(0, rt.physicalRooms.length - blocked)).map((r) => r.id);
     return { ...rt, availableCount: availableIds.length };
   });
 
