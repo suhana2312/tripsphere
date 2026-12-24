@@ -29,7 +29,7 @@ router.post('/holds', authenticate, validateBody(createHoldSchema), async (req, 
 router.get('/holds/:id', authenticate, async (req, res, next) => {
   try {
     const hold = await prisma.inventoryHold.findUnique({
-      where: { id: req.params.id },
+      where: { id: String(req.params.id) },
       include: { quotation: true, roomType: { include: { property: true } } },
     });
     if (!hold) return fail(res, req, 404, 'HOLD_NOT_FOUND', 'Hold not found');
@@ -44,7 +44,7 @@ router.get('/holds/:id', authenticate, async (req, res, next) => {
 
 router.delete('/holds/:id', authenticate, async (req, res, next) => {
   try {
-    const released = await releaseHold(req.params.id, req.user!.id, req.user!.roles.includes('ADMIN'));
+    const released = await releaseHold(String(req.params.id), req.user!.id, req.user!.roles.includes('ADMIN'));
     return ok(res, req, released);
   } catch (err) {
     return next(err);
@@ -90,7 +90,7 @@ router.get('/reservations', authenticate, async (req, res, next) => {
 router.get('/reservations/:id', authenticate, async (req, res, next) => {
   try {
     const resRecord = await prisma.reservation.findUnique({
-      where: { id: req.params.id },
+      where: { id: String(req.params.id) },
       include: {
         property: { include: { destination: true, cancellationPolicy: true } },
         rooms: { include: { roomType: true } },
@@ -114,7 +114,7 @@ router.get('/reservations/:id', authenticate, async (req, res, next) => {
 router.post('/reservations/:id/cancel', authenticate, validateBody(cancelReservationSchema), async (req, res, next) => {
   try {
     const result = await cancelReservation({
-      reservationId: req.params.id,
+      reservationId: String(req.params.id),
       actorId: req.user!.id,
       actorRoles: req.user!.roles,
       reason: req.body.reason,

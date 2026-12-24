@@ -38,7 +38,7 @@ router.post('/itineraries', authenticate, validateBody(createItinerarySchema), a
 
 router.post('/itineraries/:id/items', authenticate, validateBody(createItineraryItemSchema), async (req, res, next) => {
   try {
-    const itin = await prisma.itinerary.findUnique({ where: { id: req.params.id } });
+    const itin = await prisma.itinerary.findUnique({ where: { id: String(req.params.id) } });
     if (!itin || itin.userId !== req.user!.id) {
       return fail(res, req, 404, 'ITINERARY_NOT_FOUND', 'Itinerary not found');
     }
@@ -74,7 +74,7 @@ router.get('/notifications', authenticate, async (req, res, next) => {
 router.post('/notifications/:id/read', authenticate, async (req, res, next) => {
   try {
     const updated = await prisma.notification.updateMany({
-      where: { id: req.params.id, userId: req.user!.id },
+      where: { id: String(req.params.id), userId: req.user!.id },
       data: { status: 'READ', readAt: new Date() },
     });
     return ok(res, req, { updated: updated.count });

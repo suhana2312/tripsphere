@@ -26,7 +26,7 @@ router.get('/manager/properties', authenticate, requireRoles('PROPERTY_MANAGER',
 router.get('/manager/properties/:propertyId/reservations', authenticate, requireRoles('PROPERTY_MANAGER', 'ADMIN'), requirePropertyAccess, async (req, res, next) => {
   try {
     const reservations = await prisma.reservation.findMany({
-      where: { propertyId: req.params.propertyId },
+      where: { propertyId: String(req.params.propertyId) },
       include: { rooms: { include: { roomType: true } }, payments: true, refunds: true },
       orderBy: { createdAt: 'desc' },
       take: 100,
@@ -108,7 +108,7 @@ router.get('/admin/overview', authenticate, requireRoles('ADMIN'), async (req, r
 router.post('/admin/provider-sync/:propertyId', authenticate, requireRoles('ADMIN', 'PROPERTY_MANAGER'), async (req, res, next) => {
   try {
     const simulate = req.query.simulate as 'ok' | 'timeout' | 'outage' | 'invalid' | undefined;
-    const result = await syncMockExternalInventory(req.params.propertyId, simulate);
+    const result = await syncMockExternalInventory(String(req.params.propertyId), simulate);
     return ok(res, req, result);
   } catch (err) {
     return next(err);
