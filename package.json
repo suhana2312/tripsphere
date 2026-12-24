@@ -1,0 +1,25 @@
+{
+  "name": "tripsphere",
+  "version": "1.0.0",
+  "private": true,
+  "description": "TripSphere — Travel Search, Hotel Inventory & Reservation Platform",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:api": "npm --workspace=apps/booking-api run dev",
+    "dev:web": "npm --workspace=apps/web run dev",
+    "dev:worker": "npm --workspace=apps/worker run dev",
+    "build": "npm --workspace=packages/shared-types run build && npm --workspace=packages/validation run build && npm --workspace=apps/booking-api run build && npm --workspace=apps/worker run build && npm --workspace=apps/web run build",
+    "lint": "npm --workspaces --if-present run lint",
+    "typecheck": "npm --workspaces --if-present run typecheck",
+    "test": "npm --workspaces --if-present run test",
+    "db:migrate": "npx prisma migrate deploy --schema=database/prisma/schema.prisma",
+    "db:seed": "npx tsx database/seeds/seed.ts"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  }
+}
