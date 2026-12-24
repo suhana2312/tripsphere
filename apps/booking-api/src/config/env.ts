@@ -1,0 +1,15 @@
+export const env = {
+  nodeEnv: process.env.NODE_ENV || 'development',
+  port: Number(process.env.BOOKING_API_PORT || 4000),
+  corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:3000',
+  jwtAccessSecret: process.env.JWT_ACCESS_SECRET || 'dev_access_secret_change_in_prod_64chars_minimum_placeholder',
+  jwtRefreshSecret: process.env.JWT_REFRESH_SECRET || 'dev_refresh_secret_change_in_prod_64chars_minimum_placeholder',
+  jwtAccessExpiresIn: process.env.JWT_ACCESS_EXPIRES_IN || '15m',
+  jwtRefreshExpiresDays: 7,
+  holdDurationMinutes: Number(process.env.HOLD_DURATION_MINUTES || 10),
+  travelEngineUrl: process.env.TRAVEL_ENGINE_URL || 'http://localhost:8000',
+  redisUrl: process.env.REDIS_URL || 'redis://localhost:6379',
+  stripeSecretKey: process.env.STRIPE_SECRET_KEY || '',
+  stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET || 'whsec_sandbox_test_secret',
+  mockProviderUrl: process.env.MOCK_PROVIDER_URL || 'http://localhost:4000/api/v1/mock-provider',
+};
