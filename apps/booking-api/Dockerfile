@@ -7,7 +7,7 @@ COPY apps/booking-api/package.json apps/booking-api/
 COPY database/package.json database/
 RUN npm install --workspaces --if-present
 COPY . .
-RUN npx prisma generate --schema=database/prisma/schema.prisma
+RUN npx prisma@5.22.0 generate --schema=database/prisma/schema.prisma
 RUN npm run build
 USER node
 EXPOSE 4000
