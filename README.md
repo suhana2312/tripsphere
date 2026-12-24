@@ -2,6 +2,12 @@
 
 Full-stack travel search, physical-room inventory locking, and reservation platform built for **Project 11 (15 Mandatory Assessments)**.
 
+## Live Public Links
+- **Live Web Application**: https://tripsphere-web-gamma.vercel.app
+- **Search & Interactive Map**: https://tripsphere-web-gamma.vercel.app/search
+- **FastAPI Travel Engine (Swagger Docs)**: https://tripsphere-engine.vercel.app/docs
+- **GitHub Repository**: https://github.com/suhana2312/tripsphere
+
 ## Quick Start (Full Stack via Docker Compose)
 ```bash
 cp .env.example .env
