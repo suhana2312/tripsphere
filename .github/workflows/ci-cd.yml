@@ -27,7 +27,7 @@ jobs:
         with:
           node-version: '20'
       - run: npm install
-      - run: npx prisma generate --schema=database/prisma/schema.prisma
+      - run: npx prisma@5.22.0 generate --schema=database/prisma/schema.prisma
       - run: npm run typecheck
       - run: npm run test
 
@@ -55,7 +55,7 @@ jobs:
         with:
           node-version: '20'
       - run: npm install
-      - run: npx prisma db push --schema=database/prisma/schema.prisma
+      - run: npx prisma@5.22.0 db push --schema=database/prisma/schema.prisma
       - run: psql "$DATABASE_URL" -f database/migrations/001_init.sql
       - run: npm run db:seed
       - run: npx vitest run tests/concurrency/double_booking.test.ts tests/integration/incidents.test.ts

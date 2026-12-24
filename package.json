@@ -15,7 +15,7 @@
     "lint": "npm --workspaces --if-present run lint",
     "typecheck": "npm --workspaces --if-present run typecheck",
     "test": "npm --workspaces --if-present run test",
-    "db:migrate": "npx prisma migrate deploy --schema=database/prisma/schema.prisma",
+    "db:migrate": "npx prisma@5.22.0 migrate deploy --schema=database/prisma/schema.prisma",
     "db:seed": "npx tsx database/seeds/seed.ts"
   },
   "engines": {
