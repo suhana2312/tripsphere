@@ -1,0 +1,39 @@
+{
+  "info": {
+    "name": "TripSphere API v1",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:4000/api/v1" },
+    { "key": "accessToken", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Auth - Login (Demo Traveler)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "url": "{{baseUrl}}/auth/login",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"email\":\"traveler@tripsphere.local\",\"password\":\"TripSphere!2026\"}"
+        }
+      }
+    },
+    {
+      "name": "Search - Properties",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/properties?destination=Kyoto"
+      }
+    },
+    {
+      "name": "Bookings - List My Reservations",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+        "url": "{{baseUrl}}/reservations"
+      }
+    }
+  ]
+}

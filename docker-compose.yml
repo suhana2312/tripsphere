@@ -1,0 +1,131 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-tripsphere}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tripsphere_dev_password_change_me}
+      POSTGRES_DB: ${POSTGRES_DB:-tripsphere}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./database/migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-tripsphere}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - tripsphere_internal
+
+  redis:
+    image: redis:7-alpine
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - tripsphere_internal
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "8025:8025"
+      - "1025:1025"
+    networks:
+      - tripsphere_internal
+
+  travel-engine:
+    build:
+      context: ./services/travel-engine
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    networks:
+      - tripsphere_internal
+
+  booking-api:
+    build:
+      context: .
+      dockerfile: apps/booking-api/Dockerfile
+    env_file: .env.example
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-tripsphere}:${POSTGRES_PASSWORD:-tripsphere_dev_password_change_me}@postgres:5432/${POSTGRES_DB:-tripsphere}?schema=public
+      REDIS_URL: redis://redis:6379
+      TRAVEL_ENGINE_URL: http://travel-engine:8000
+    ports:
+      - "4000:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      travel-engine:
+        condition: service_healthy
+    networks:
+      - tripsphere_internal
+
+  worker:
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    env_file: .env.example
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-tripsphere}:${POSTGRES_PASSWORD:-tripsphere_dev_password_change_me}@postgres:5432/${POSTGRES_DB:-tripsphere}?schema=public
+      REDIS_URL: redis://redis:6379
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - tripsphere_internal
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:4000/api/v1
+    ports:
+      - "3000:3000"
+    depends_on:
+      - booking-api
+    networks:
+      - tripsphere_internal
+
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./infrastructure/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - web
+      - booking-api
+    networks:
+      - tripsphere_internal
+
+  prometheus:
+    image: prom/prometheus:latest
+    volumes:
+      - ./infrastructure/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    networks:
+      - tripsphere_internal
+
+volumes:
+  pg_data:
+  redis_data:
+
+networks:
+  tripsphere_internal:
+    driver: bridge

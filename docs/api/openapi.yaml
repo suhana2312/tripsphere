@@ -1,0 +1,97 @@
+openapi: 3.1.0
+info:
+  title: TripSphere Booking & Travel API
+  version: 1.0.0
+  description: Versioned REST API for TripSphere Travel Search, Hotel Inventory & Reservation Platform.
+servers:
+  - url: http://localhost:4000/api/v1
+    description: Local Docker / Development Booking API
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+paths:
+  /auth/register:
+    post:
+      summary: Register a new traveler account
+      responses:
+        '201': { description: Traveler created }
+  /auth/login:
+    post:
+      summary: Authenticate and issue JWT access + rotating refresh cookie
+      responses:
+        '200': { description: Authenticated }
+  /auth/refresh:
+    post:
+      summary: Rotate refresh token
+      responses:
+        '200': { description: Token rotated }
+  /auth/logout:
+    post:
+      summary: Revoke refresh session
+      responses:
+        '200': { description: Logged out }
+  /destinations:
+    get:
+      summary: Search seeded destinations
+      responses:
+        '200': { description: Destination list }
+  /properties:
+    get:
+      summary: Search properties with category, rating, and pagination filters
+      responses:
+        '200': { description: Paginated properties }
+  /properties/{idOrSlug}:
+    get:
+      summary: Get property details, room types, and cancellation policy
+      responses:
+        '200': { description: Property detail }
+  /holds:
+    post:
+      summary: Create a 10-minute transactional inventory hold
+      security: [{ bearerAuth: [] }]
+      responses:
+        '201': { description: Hold and price quotation created }
+        '409': { description: Inventory unavailable }
+  /reservations:
+    post:
+      summary: Create a PENDING_PAYMENT reservation from an active hold (idempotent)
+      security: [{ bearerAuth: [] }]
+      responses:
+        '201': { description: Pending reservation created }
+    get:
+      summary: List authenticated traveler reservations
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Traveler reservations }
+  /reservations/{id}/cancel:
+    post:
+      summary: Cancel reservation atomically and issue policy-calculated refund
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Reservation cancelled }
+  /payments/intent:
+    post:
+      summary: Create Stripe sandbox payment intent
+      security: [{ bearerAuth: [] }]
+      responses:
+        '201': { description: Sandbox payment intent created }
+  /payments/webhook:
+    post:
+      summary: Process signed payment webhook with deduplication
+      responses:
+        '200': { description: Webhook processed }
+  /itineraries:
+    get:
+      summary: List traveler itineraries
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Itineraries }
+  /admin/overview:
+    get:
+      summary: Platform administrator metrics, failed jobs, and audit logs
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Admin overview }

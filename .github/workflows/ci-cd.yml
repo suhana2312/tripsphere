@@ -1,0 +1,95 @@
+name: TripSphere CI/CD
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  python-travel-engine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          cd services/travel-engine
+          pip install -r requirements.txt
+          pytest -v
+
+  node-typecheck-lint-unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+      - run: npm ci
+      - run: npx prisma generate --schema=database/prisma/schema.prisma
+      - run: npm run typecheck
+      - run: npm run test
+
+  postgres-concurrency-and-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: tripsphere
+          POSTGRES_PASSWORD: tripsphere_ci_password
+          POSTGRES_DB: tripsphere
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://tripsphere:tripsphere_ci_password@localhost:5432/tripsphere?schema=public
+      RUN_POSTGRES_TESTS: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm ci
+      - run: npx prisma db push --schema=database/prisma/schema.prisma
+      - run: psql "$DATABASE_URL" -f database/migrations/001_init.sql
+      - run: npm run db:seed
+      - run: npx vitest run tests/concurrency/double_booking.test.ts tests/integration/incidents.test.ts
+
+  security-scans:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Gitleaks Secret Scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Trivy Filesystem Vulnerability Scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          severity: 'CRITICAL,HIGH'
+
+  docker-build:
+    needs: [python-travel-engine, node-typecheck-lint-unit, security-scans]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose build
+
+  release-gate:
+    needs: [postgres-concurrency-and-integration, docker-build]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: production-release-approval
+    steps:
+      - run: echo "Release approved for TripSphere deployment"

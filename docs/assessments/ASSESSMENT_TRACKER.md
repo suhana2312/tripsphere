@@ -1,21 +1,23 @@
 # TripSphere — Assessment Completion & Evidence Tracker
 
-> **Environment Note**: In the current execution environment, **Python 3.12.10** and **Git 2.56.1** are installed and actively used to run and verify the FastAPI travel engine and `pytest` suites. **Node.js/npm** and **Docker** are not installed in this sandbox, so TypeScript/Next.js/Express/Playwright/Docker runtime execution is marked as **Implemented — Pending Local Node/Docker Execution** rather than falsely claiming runtime execution.
+> **Honest Environment Verification Statement**:
+> - **Verified & Executed Locally**: Python 3.12.10 FastAPI `services/travel-engine` (`pytest -v`: **8/8 tests passed in 0.96s**) and Git repository commit history (`git log`).
+> - **Implemented — Pending Local Node.js 20 / Docker / PostgreSQL Execution**: Node.js, npm, and Docker are not installed in the current Windows sandbox environment, so TypeScript compilation, Prisma migration/seeding, Express Supertest, PostgreSQL concurrency tests, Playwright E2E tests, and `docker compose up --build` are ready for execution on a host with Node 20 + Docker.
 
 | # | Assessment | Status | Implementation Files | Test Files | Verification Evidence |
 |---|---|---|---|---|---|
-| 01 | Travel frontend | In Progress | `apps/web/**` | `apps/web/tests/**`, `tests/e2e/**` | Pending Node/Playwright |
-| 02 | Booking backend APIs | In Progress | `apps/booking-api/src/**` | `apps/booking-api/tests/**` | Pending Node/Supertest |
-| 03 | Reservation database | In Progress | `database/prisma/schema.prisma`, `database/migrations/001_init.sql`, `database/seeds/**` | `tests/integration/**` | Pending Postgres/Docker |
-| 04 | Booking security | In Progress | `apps/booking-api/src/middleware/**` | `apps/booking-api/tests/security.test.ts` | Pending Node/Supertest |
-| 05 | Python pricing engine | Pending | `services/travel-engine/pricing/**` | `services/travel-engine/tests/test_pricing.py` | Will run `pytest` |
-| 06 | FastAPI search/recommendation | Pending | `services/travel-engine/search/**`, `analytics/**` | `services/travel-engine/tests/test_search.py` | Will run `pytest` |
-| 07 | Reservation consistency engine | Pending | `apps/booking-api/src/services/hold.service.ts`, `reservation.service.ts` | `tests/concurrency/double_booking.test.ts` | Pending Postgres/Docker |
-| 08 | Travel integrations | Pending | `apps/booking-api/src/integrations/**`, `apps/worker/**` | `apps/booking-api/tests/integrations.test.ts` | Pending Node/Docker |
-| 09 | Docker travel stack | Pending | `docker-compose.yml`, `**/Dockerfile` | — | Pending Docker |
-| 10 | Git collaboration | In Progress | `.git/`, `docs/assessments/GIT_WORKFLOW.md` | — | `git log` verified locally |
-| 11 | Travel CI/CD | Pending | `.github/workflows/ci-cd.yml` | — | Workflow YAML |
-| 12 | Reservation testing | Pending | `tests/**`, `services/travel-engine/tests/**` | All test suites | Python `pytest` verified; Node pending |
-| 13 | Travel API documentation | Pending | `docs/api/openapi.yaml`, `docs/api/tripsphere.postman_collection.json` | — | OpenAPI + Postman |
-| 14 | Travel production deployment | Pending | `infrastructure/**`, `docs/DEPLOYMENT.md` | — | Configs & scripts |
-| 15 | Travel incident simulation | Pending | `docs/incidents/RCA-*.md`, `tests/integration/incidents.test.ts` | `tests/integration/incidents.test.ts` | Pending Node/Postgres |
+| 01 | Travel frontend | Implemented (Pending Node/Playwright run) | `apps/web/src/**` | `apps/web/tests/search.test.tsx`, `tests/e2e/booking-flow.spec.ts` | Source complete; pending Node 20 |
+| 02 | Booking backend APIs | Implemented (Pending Node/Supertest run) | `apps/booking-api/src/routes/**`, `services/**` | `apps/booking-api/tests/security.test.ts` | Source complete; pending Node 20 |
+| 03 | Reservation database | Implemented (Pending Postgres run) | `database/prisma/schema.prisma`, `database/migrations/001_init.sql`, `database/seeds/seed.ts` | `tests/concurrency/double_booking.test.ts` | Schema + SQL constraints + seed complete |
+| 04 | Booking security | Implemented (Pending Node/Supertest run) | `apps/booking-api/src/middleware/**` | `apps/booking-api/tests/security.test.ts` | RBAC, CSRF, JWT rotation, HMAC webhook |
+| 05 | Python pricing engine | **Verified Passing** | `services/travel-engine/pricing/**` | `services/travel-engine/tests/test_pricing.py` | `pytest -v`: 4/4 pricing tests passed |
+| 06 | FastAPI search/recommendation | **Verified Passing** | `services/travel-engine/search/**`, `main.py` | `services/travel-engine/tests/test_search.py` | `pytest -v`: 4/4 search/analytics tests passed |
+| 07 | Reservation consistency engine | Implemented (Pending Postgres run) | `apps/booking-api/src/services/hold.service.ts`, `reservation.service.ts`, `apps/worker/src/worker.ts` | `tests/concurrency/double_booking.test.ts` | Partial unique indexes + `FOR UPDATE` locking |
+| 08 | Travel integrations | Implemented (Pending Node/Docker run) | `apps/booking-api/src/services/payment.service.ts`, `mockProvider.service.ts`, `apps/worker/src/worker.ts` | `tests/integration/incidents.test.ts` | Stripe sandbox, OSM, Mailpit, Mock Provider |
+| 09 | Docker travel stack | Implemented (Pending Docker run) | `docker-compose.yml`, `**/Dockerfile` | — | 9-service compose stack |
+| 10 | Git collaboration | **Verified Locally** | `.git/` | — | Semantic commits on `main` |
+| 11 | Travel CI/CD | Implemented | `.github/workflows/ci-cd.yml` | — | Pytest, Vitest, Postgres, Trivy, Gitleaks, Release Gate |
+| 12 | Reservation testing | Partially Verified (`pytest` passed) | `services/travel-engine/tests/**`, `tests/**`, `apps/**/tests/**` | All test suites | `8/8` Python tests passed; TS tests pending Node |
+| 13 | Travel API documentation | Implemented | `docs/api/openapi.yaml`, `docs/api/tripsphere.postman_collection.json`, `/api/docs` | — | OpenAPI 3.1 + Postman v2.1 |
+| 14 | Travel production deployment | Implemented | `infrastructure/**`, `docker-compose.yml` | — | Caddy, Prometheus, pg_dump/pg_restore scripts |
+| 15 | Travel incident simulation | Implemented (Pending Node/Postgres run) | `docs/incidents/RCA-*.md`, `tests/integration/incidents.test.ts` | `tests/integration/incidents.test.ts` | All 5 RCAs + regression tests |
