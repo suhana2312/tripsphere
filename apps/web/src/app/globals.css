@@ -1,0 +1,27 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: #F8FAFC;
+  --fg: #0F172A;
+  --card: #FFFFFF;
+}
+
+.dark {
+  --bg: #0B1120;
+  --fg: #F8FAFC;
+  --card: #111827;
+}
+
+body {
+  background-color: var(--bg);
+  color: var(--fg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
